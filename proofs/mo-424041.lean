@@ -1,48 +1,35 @@
 import OMAStatements.S_mo_424041
+import Mathlib.Algebra.Order.BigOperators.Ring.Finset
 
 open Matrix OMA.S_mo_424041
 
 theorem OMA.solution : type_of% @OMA.S_mo_424041.main := by
-  intro n k V b
-  dsimp only
-  intro hdet hweights x hx
-  let A := V.submatrix b id
-  let R := (V * V.transpose).submatrix b id
-  let G := R * R.transpose
-  let w := weights R
-  change G.det ≠ 0 at hdet
-  change ∀ i, 0 < w i at hweights
-  have hR : R = A * V.transpose := rfl
-  have hG : G = A * (V.transpose * (V * A.transpose)) := by
-    change R * R.transpose = _
-    rw [hR, transpose_mul, transpose_transpose, Matrix.mul_assoc]
-  have hA : IsUnit A.det := by
+  intro n k V b R hd hw x hx
+  -- Restricting the rows gives R = B Vᵀ, with B square.
+  let B := V.submatrix b id
+  have hR : R = B * Vᵀ := rfl
+  have hB : IsUnit B.det := by
     apply isUnit_iff_ne_zero.mpr
-    intro hz
-    apply hdet
-    rw [hG, det_mul, hz, zero_mul]
-  have hRw : R.mulVec w = 0 := by
-    change R *ᵥ ((fun _ => (1 : ℝ)) - R.transpose *ᵥ G⁻¹ *ᵥ R *ᵥ (fun _ => 1)) = 0
-    rw [mulVec_sub, mulVec_mulVec, mulVec_mulVec]
-    change R *ᵥ (fun _ => (1 : ℝ)) - (G * G⁻¹) *ᵥ (R *ᵥ (fun _ => 1)) = 0
-    rw [mul_nonsing_inv _ (isUnit_iff_ne_zero.mpr hdet), one_mulVec, sub_self]
-  have hVw : V.transpose.mulVec w = 0 := by
-    have h := congrArg (fun y => A⁻¹ *ᵥ y) hRw
-    change A⁻¹ *ᵥ (R *ᵥ w) = A⁻¹ *ᵥ 0 at h
-    rw [hR, ← mulVec_mulVec, mulVec_mulVec, nonsing_inv_mul _ hA, one_mulVec, mulVec_zero] at h
-    exact h
-  have hzero : w ⬝ᵥ V *ᵥ x = 0 := by
-    rw [dotProduct_mulVec, ← transpose_transpose V, vecMul_transpose, hVw,
-      dotProduct_comm, dotProduct_zero]
-  have hVx : V.mulVec x = 0 := by
-    funext i
-    have hprod := (Finset.sum_eq_zero_iff_of_nonneg
-      (fun j (_ : j ∈ Finset.univ) => mul_nonneg (hweights j).le (hx j))).mp hzero
-      i (Finset.mem_univ i)
-    exact (mul_eq_zero.mp hprod).resolve_left (ne_of_gt (hweights i))
-  have hAx : A.mulVec x = 0 := by
-    funext j
-    exact congrFun hVx (b j)
-  have h := congrArg (fun y => A⁻¹ *ᵥ y) hAx
-  change A⁻¹ *ᵥ (A *ᵥ x) = A⁻¹ *ᵥ 0 at h
-  rwa [mulVec_mulVec, nonsing_inv_mul _ hA, one_mulVec, mulVec_zero] at h
+    intro h
+    apply hd
+    rw [hR, Matrix.mul_assoc, Matrix.det_mul, h, zero_mul]
+  have cancel (y : Fin k → ℝ) (hy : B *ᵥ y = 0) : y = 0 := by
+    have e := congrArg (fun z => B⁻¹ *ᵥ z) hy
+    simpa only [mulVec_mulVec, nonsing_inv_mul B hB, one_mulVec, mulVec_zero] using e
+  -- The projection annihilates the selected Gram rows, hence all columns of V.
+  have hker : R *ᵥ weights R = 0 := by
+    unfold weights
+    rw [mulVec_sub, mulVec_mulVec, mulVec_mulVec,
+        mul_nonsing_inv _ (isUnit_iff_ne_zero.mpr hd), one_mulVec, sub_self]
+  have hv : Vᵀ *ᵥ weights R = 0 := by
+    apply cancel
+    rw [mulVec_mulVec, ← hR, hker]
+  have hz : weights R ⬝ᵥ (V *ᵥ x) = 0 := by
+    rw [← dotProduct_transpose_mulVec, hv, dotProduct_zero]
+  -- Each summand is nonnegative, and every weight is strictly positive.
+  apply cancel
+  funext i
+  have hi := (Finset.sum_eq_zero_iff_of_nonneg
+    (s := Finset.univ) (f := fun j => weights R j * (V *ᵥ x) j)
+    (fun j _ => mul_nonneg (hw j).le (hx j))).mp hz (b i) (Finset.mem_univ _)
+  exact (mul_eq_zero.mp hi).resolve_left (hw (b i)).ne'
